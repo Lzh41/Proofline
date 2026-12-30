@@ -42,11 +42,19 @@ export function PlanPage() {
   }, [current?.id, store.settings.dailyTargetInterviewQuestions, store.settings.dailyTargetMinutes, store.settings.dailyTargetProblems, store.settings.dailyTargetVocabularyWords, vocabularyDifficulty]);
 
   const tasks = useMemo(() => (current?.taskProblemIds ?? []).map((id) => store.problems.find((problem) => problem.id === id)).filter(Boolean), [current?.taskProblemIds, store.problems]);
-  const vocabularyTasks = useMemo(() => (current?.taskVocabularyWordIds ?? []).map((id) => store.vocabularyWords.find((word) => word.id === id)).filter((word): word is VocabularyWord => word !== undefined), [current?.taskVocabularyWordIds, store.vocabularyWords]);
+  const completedCount = tasks.filter((problem) => problem && current?.completedProblemIds.includes(problem.id)).length;
+  const reviewByProblem = new Map(store.mistakes
+    .filter((m) => m.status !== 'mastered' && current?.reviewMistakeIds.includes(m.id))
+    .map((m) => [m.problemId, m.id]));
+  const vocabularyTasks = useMemo(() => {
+    const byId = new Map(store.vocabularyWords.map((word) => [word.id, word]));
+    return (current?.taskVocabularyWordIds ?? []).map((id) => byId.get(id)).filter((word): word is VocabularyWord => word !== undefined);
+  }, [current?.taskVocabularyWordIds, store.vocabularyWords]);
   const vocabularyPreviewedWordIds = current?.vocabularyPreviewedWordIds ?? [];
   const vocabularyUnfamiliarWordIds = current?.vocabularyUnfamiliarWordIds ?? [];
   const vocabularyExtraWordIds = current?.vocabularyExtraWordIds ?? [];
   const totalRatio = ratio.easy + ratio.medium + ratio.hard;
+  const validRatio = totalRatio === 100 && Object.values(ratio).every((v) => Number.isInteger(v) && v >= 0 && v <= 100);
   const parsedTargets = {
     minutes: Number(targetMinutes),
     algorithm: Number(targetAlgorithmProblems),
@@ -65,8 +73,8 @@ export function PlanPage() {
   };
 
   const save = async () => {
-    if (totalRatio !== 100) {
-      setMessage('难度比例之和需要等于 100%。');
+    if (!validRatio) {
+      setMessage('难度比例请填写非负整数，合计 100%。');
       return;
     }
     if (!validateTargets()) return;
@@ -101,8 +109,8 @@ export function PlanPage() {
   };
 
   const generate = async () => {
-    if (totalRatio !== 100) {
-      setMessage('难度比例之和需要等于 100%。');
+    if (!validRatio) {
+      setMessage('难度比例请填写非负整数，合计 100%。');
       return;
     }
     if (!validateTargets()) return;
@@ -114,7 +122,7 @@ export function PlanPage() {
   return (
     <>
       <PageHeader title="计划" description="先安排到期复习，再按关注专题和难度比例从个人题库里选题。" actions={<><button className="button" type="button" onClick={save}><Save size={15} />保存目标</button><button className="button buttonPrimary" type="button" onClick={generate}><RefreshCw size={15} />生成今日任务</button></>} />
-      {(message || targetError) && <div className={`${styles.notice} ${totalRatio !== 100 || targetError ? styles.noticeDanger : ''}`}>{totalRatio === 100 && !targetError ? <Check size={17} /> : <CalendarCheck2 size={17} />}{targetError || message}</div>}
+      {(message || targetError) && <div className={`${styles.notice} ${!validRatio || targetError ? styles.noticeDanger : ''}`}>{validRatio && !targetError ? <Check size={17} /> : <CalendarCheck2 size={17} />}{targetError || message}</div>}
       <div className={`${styles.twoColumn} ${styles.balanced}`}>
         <section className={styles.paperPanel}>
           <SectionHeader title="目标设置" meta={date} />
@@ -146,9 +154,9 @@ export function PlanPage() {
         </section>
       </div>
       <section className={styles.section} style={{ marginTop: 34 }}>
-        <SectionHeader title="今日任务单" meta={`${current?.completedProblemIds.length ?? 0}/${current?.targetProblems ?? targetProblems}`} />
-        {tasks.map((problem, index) => problem && <div className={styles.row} key={problem.id}><div className={styles.rowMain}><strong>{String(index + 1).padStart(2, '0')} · {problem.title}</strong><p>{problem.kind === 'interview' ? '面试题' : '算法题'} · {problem.tags.slice(0, 3).join(' / ') || '综合训练'}</p></div><div className={styles.rowActions}>{current?.completedProblemIds.includes(problem.id) ? <span className={`${styles.badge} ${styles.badgeAccent}`}><Check size={12} />完成</span> : <button className="button" type="button" onClick={() => navigate(learningRoute(problem))}>开始</button>}</div></div>)}
-        {!tasks.length && <EmptyState title="任务单还未生成" message="保存目标后生成任务；题库数量不足时会保留已有题目并提示补充。" action={<button className="button buttonAccent" type="button" onClick={generate}>生成今日任务</button>} />}
+        <SectionHeader title="今日任务单" meta={`完成 ${completedCount}/${tasks.length} · 目标 ${current?.targetProblems ?? targetProblems} 题`} />
+        {tasks.map((problem, index) => problem && <div className={styles.row} key={problem.id}><div className={styles.rowMain}><strong>{String(index + 1).padStart(2, '0')} · {problem.title}</strong><p>{problem.kind === 'interview' ? '面试题' : '算法题'} · {problem.tags.slice(0, 3).join(' / ') || '综合训练'}</p></div><div className={styles.rowActions}>{current?.completedProblemIds.includes(problem.id) ? <span className={`${styles.badge} ${styles.badgeAccent}`}><Check size={12} />完成</span> : <button className="button" type="button" onClick={() => navigate(learningRoute(problem, reviewByProblem.get(problem.id)))}>开始</button>}</div></div>)}
+        {!tasks.length && <EmptyState title="任务单还未生成" message="在上方设置目标并生成任务。题库数量不足时，可补充题目后重新生成。" />}
       </section>
       <section className={styles.section}>
         <SectionHeader title="今日新词预览" meta={`${vocabularyPreviewedWordIds.length}/${vocabularyTasks.length} 已预览 · ${current?.completedVocabularyWordIds.length ?? 0}/${current?.targetVocabularyWords ?? parsedTargets.vocabulary} 已完成`} action={<button className="button buttonPrimary" type="button" onClick={() => navigate('/vocabulary')}><Languages size={15} />开始刷词</button>} />

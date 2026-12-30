@@ -34,6 +34,15 @@ export function generatePlan(
   const taskProblemIds: string[] = [];
   const reviewMistakeIds: string[] = [];
   const selectedByKind = { algorithm: 0, interview: 0 };
+  // Replanning must keep finished work inside its original quota.
+  const targets = { algorithm: targetAlgorithmProblems, interview: targetInterviewQuestions };
+  for (const id of new Set(options.completedProblemIds)) {
+    const problem = problemsById.get(id);
+    if (!problem || selectedByKind[problem.kind] >= targets[problem.kind]) continue;
+    taskProblemIds.push(id);
+    selectedByKind[problem.kind] += 1;
+  }
+  const completedProblemIds = [...taskProblemIds];
   due.forEach((item) => {
     const problem = problemsById.get(item.problemId);
     if (!problem || taskProblemIds.includes(item.problemId)) return;
@@ -53,24 +62,51 @@ export function generatePlan(
   }).map((item) => item.problemId));
   const attemptedAt = new Map<string, number>();
   attempts.forEach((item) => attemptedAt.set(item.problemId, Math.max(attemptedAt.get(item.problemId) ?? 0, item.startedAt)));
+  const focusTags = options.focusTags ?? stats.weakTags.slice(0, 3).map((item) => item.tag);
+  const ratio = options.difficultyRatio;
+  const validRatio = ratio && [ratio.easy, ratio.medium, ratio.hard].every((v) => Number.isInteger(v) && v >= 0)
+    && ratio.easy + ratio.medium + ratio.hard === 100;
+  const difficultyRatio = validRatio ? ratio : { easy: 30, medium: 50, hard: 20 };
   const candidates = problems
     .filter((item) => !taskProblemIds.includes(item.id))
     .map((problem) => ({
       problem,
+      focused: problem.tags.some((tag) => focusTags.includes(tag)),
       score: (solved.has(problem.id) ? -2 : 2)
         + problem.tags.reduce((sum, tag) => sum + (weakTagWeight.get(tag) ?? 0), 0)
         + DIFFICULTY_WEIGHT[problem.difficulty] * 0.05
         - (attemptedAt.get(problem.id) ?? 0) / 1e15,
     }))
-    .sort((a, b) => b.score - a.score || a.problem.createdAt - b.problem.createdAt);
+    .sort((a, b) => Number(b.focused) - Number(a.focused) || b.score - a.score || a.problem.createdAt - b.problem.createdAt);
   (['algorithm', 'interview'] as const).forEach((kind) => {
-    const target = kind === 'interview' ? targetInterviewQuestions : targetAlgorithmProblems;
-    for (const item of candidates) {
-      if (selectedByKind[kind] >= target) break;
-      if (item.problem.kind !== kind || taskProblemIds.includes(item.problem.id)) continue;
-      taskProblemIds.push(item.problem.id);
-      selectedByKind[kind] += 1;
+    const remaining = targets[kind] - selectedByKind[kind];
+    if (!remaining) return;
+    const pool = candidates.filter((item) => item.problem.kind === kind);
+    if (!validRatio) {
+      taskProblemIds.push(...pool.slice(0, remaining).map(({ problem }) => problem.id));
+      return;
     }
+    // Allocate new questions by largest remainder. A missing level gives its slots
+    // back to the ranked pool, including problems of unknown difficulty.
+    const quotas = (['easy', 'medium', 'hard'] as const).map((level) => {
+      const wanted = remaining * difficultyRatio[level] / 100;
+      return { level, slots: Math.floor(wanted), fraction: wanted % 1 };
+    }).sort((a, b) => b.fraction - a.fraction);
+    const extra = remaining - quotas.reduce((sum, q) => sum + q.slots, 0);
+    quotas.slice(0, extra).forEach((q) => { q.slots += 1; });
+    const chosen = new Set<string>();
+    for (const { problem } of pool) {
+      const quota = quotas.find((q) => q.level === problem.difficulty);
+      if (quota && quota.slots > 0) {
+        chosen.add(problem.id);
+        quota.slots -= 1;
+      }
+    }
+    for (const { problem } of pool) {
+      if (chosen.size >= remaining) break;
+      chosen.add(problem.id);
+    }
+    taskProblemIds.push(...chosen);
   });
   const timestamp = Date.now();
   return {
@@ -84,13 +120,13 @@ export function generatePlan(
     taskProblemIds,
     taskVocabularyWordIds: [],
     reviewMistakeIds,
-    completedProblemIds: options.completedProblemIds ?? [],
+    completedProblemIds,
     completedVocabularyWordIds: [],
     vocabularyPreviewedWordIds: [],
     vocabularyUnfamiliarWordIds: [],
     vocabularyExtraWordIds: [],
-    focusTags: stats.weakTags.slice(0, 3).map((item) => item.tag),
-    difficultyRatio: { easy: 30, medium: 50, hard: 20 },
+    focusTags,
+    difficultyRatio,
     vocabularyDifficulty: 'all',
     createdAt: timestamp,
     updatedAt: timestamp,

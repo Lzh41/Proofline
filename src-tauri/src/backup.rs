@@ -38,13 +38,19 @@ pub struct AttachmentRecord {
 }
 
 #[tauri::command]
-pub fn load_app_data(state: State<'_, AppState>) -> Result<Option<Value>, String> {
-    db::load_snapshot(&state.paths.database)
+pub async fn load_app_data(state: State<'_, AppState>) -> Result<Option<Value>, String> {
+    let path = state.paths.database.clone();
+    tauri::async_runtime::spawn_blocking(move || db::load_snapshot(&path))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
-pub fn save_app_data(state: State<'_, AppState>, snapshot: Value) -> Result<(), String> {
-    db::save_snapshot(&state.paths.database, &snapshot)
+pub async fn save_app_data(state: State<'_, AppState>, snapshot: Value) -> Result<(), String> {
+    let path = state.paths.database.clone();
+    tauri::async_runtime::spawn_blocking(move || db::save_snapshot(&path, &snapshot))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

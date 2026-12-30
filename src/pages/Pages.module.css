@@ -1185,7 +1185,7 @@
   min-height: 0;
   height: 100%;
   display: grid;
-  grid-template-rows: var(--solve-problem-row, clamp(340px, 46dvh, 460px)) 8px minmax(0, 1fr);
+  grid-template-rows: clamp(150px, var(--solve-problem-row, min(50%, 46dvh, 460px)), 100% - 220px) 8px minmax(0, 1fr);
   gap: 0;
   overflow: hidden;
 }
@@ -1641,7 +1641,7 @@
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-columns: var(--workbench-code-column, minmax(320px, 1.38fr)) 8px minmax(240px, 1fr);
+  grid-template-columns: clamp(300px, var(--workbench-code-column, 58%), 100% - 288px) 8px minmax(240px, 1fr);
   gap: 0;
   overflow: hidden;
 }
@@ -2750,7 +2750,7 @@
     overflow: hidden;
   }
 
-  .solveWorkspace { grid-template-rows: var(--solve-problem-row, clamp(320px, 44%, 420px)) 8px minmax(0, 1fr); }
+  .solveWorkspace { grid-template-rows: clamp(150px, var(--solve-problem-row, min(44%, 420px)), 100% - 220px) 8px minmax(0, 1fr); }
   .solveProblem { height: auto; }
 
   .solveWorkbench {
@@ -4905,7 +4905,6 @@
 }
 
 /* 英语词汇按训练顺序呈现：提示、回忆、反馈、下次复习。 */
-.todayMetrics { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 
 .vocabularyPage { display: grid; gap: 16px; }
 
@@ -5262,7 +5261,6 @@
 .vocabularyPlanMeta { color: var(--muted); font-weight: 500; font-size: 11px; }
 
 @media (max-width: 1280px) {
-  .todayMetrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .vocabularyPracticeLayout { grid-template-columns: minmax(0, 1.35fr) minmax(220px, .65fr); gap: 22px; }
 }
 
@@ -5274,9 +5272,7 @@
 }
 
 @media (max-width: 760px) {
-  .todayMetrics,
   .vocabularyMetrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .todayMetrics > :last-child { grid-column: 1 / -1; }
   .vocabularyToolbar { display: flex; align-items: stretch; flex-direction: column; }
   .vocabularyToolbar .modeTabs { width: 100%; }
   .vocabularyToolbar > .button { width: 100%; justify-content: center; }

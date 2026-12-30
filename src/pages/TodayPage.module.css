@@ -1,0 +1,55 @@
+.today > header { margin-bottom: 23px; }
+.focus {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 24px;
+  padding: 25px 28px;
+  border: 1px solid var(--accent-border);
+  border-radius: 16px;
+  background: linear-gradient(115deg, var(--accent-soft-strong), var(--accent-soft) 55%, transparent), var(--surface-elevated);
+}
+.focusText span { color: var(--accent); font-size: 13px; font-weight: 650; }
+.focusText h2 { font-size: clamp(19px, 1.7vw, 25px); line-height: 1.4; margin: 6px 0; overflow-wrap: anywhere; }
+.focusText p, .shortage { color: var(--muted); font-size: 13px; margin: 0; line-height: 1.6; }
+.shortage { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.dial { display: grid; place-items: center; width: 82px; }
+.dial svg, .dial strong { grid-area: 1 / 1; }
+.dial svg { width: 100%; transform: rotate(-90deg); fill: none; stroke: var(--accent-border); stroke-width: 5; }
+.dial circle + circle { stroke: var(--accent-fill); }
+.dial strong { font: 650 19px var(--font-code); }
+.metrics { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); margin: 26px 0 30px; gap: 16px; }
+.metrics > div { padding: 12px; min-height: 0; }
+.metrics > div strong { font-size: clamp(20px, 2vw, 28px); line-height: 1.15; overflow-wrap: anywhere; }
+.metrics > div small, .metrics > div span { font-size: 12px; }
+.today [aria-current="step"]::before { border-color: var(--accent); background: var(--accent); }
+.today section strong { font-size: 14px; }
+.today .dial strong { font-size: 19px; }
+.recent {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  gap: 12px;
+  font-size: 13px;
+  padding: 18px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.recent:hover { border-color: var(--accent-border-strong); }
+.recent svg { color: var(--accent); }
+.recent strong { display: block; margin-top: 4px; color: var(--ink); font-size: 14px; overflow-wrap: anywhere; }
+@media (max-width: 1080px) {
+  .metrics { gap: 8px; }
+  .metrics > div { padding: 10px 5px; }
+}
+@media (max-width: 760px) {
+  .focus { grid-template-columns: auto minmax(0,1fr); gap: 14px; padding: 18px; }
+  .focus button { grid-column: 1 / -1; }
+  .dial { width: 66px; }
+  .metrics { grid-template-columns: repeat(3, minmax(0,1fr)); margin: 18px 0; }
+}

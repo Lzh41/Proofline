@@ -34,6 +34,31 @@ describe('混合每日计划', () => {
     expect(plan.taskProblemIds).not.toContain('interview-overflow');
   });
 
+  it('重新排题保留已完成的配额，并在指定难度内优先选择关注专题', () => {
+    const problems = [
+      problem({ id: 'done' }),
+      problem({ id: 'plain', difficulty: 'medium' }),
+      problem({ id: 'focus', difficulty: 'medium', tags: ['图'] }),
+      problem({ id: 'hard', difficulty: 'hard', tags: ['图'] }),
+    ];
+    const plan = generatePlan(problems, [], [], {
+      targetProblems: 2, completedProblemIds: ['gone', 'done', 'done'],
+      focusTags: ['图'], difficultyRatio: { easy: 0, medium: 100, hard: 0 },
+    });
+    expect(plan.taskProblemIds).toEqual(['done', 'focus']);
+    expect(plan.completedProblemIds).toEqual(['done']);
+    expect(plan.focusTags).toEqual(['图']);
+    expect(plan.difficultyRatio.medium).toBe(100);
+  });
+
+  it('分配难度余数，缺题时用其他难度补齐且不重复', () => {
+    const problems = [problem({ id: 'e' }), problem({ id: 'm', difficulty: 'medium' }), problem({ id: 'h', difficulty: 'hard' })];
+    expect(generatePlan(problems, [], [], { targetProblems: 2, difficultyRatio: { easy: 30, medium: 50, hard: 20 } }).taskProblemIds.sort()).toEqual(['e', 'm']);
+    expect(generatePlan(problems, [], [], {
+      targetProblems: 3, difficultyRatio: { easy: 100, medium: 0, hard: 0 },
+    }).taskProblemIds.sort()).toEqual(['e', 'h', 'm']);
+  });
+
   it('旧 targetProblems 选项只生成算法题目标', () => {
     const plan = generatePlan(
       [problem(), problem({ id: 'interview-1', kind: 'interview', source: 'manual' })],

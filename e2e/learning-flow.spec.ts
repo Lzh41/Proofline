@@ -56,14 +56,14 @@ test.describe('析题个人学习闭环', () => {
     await expect(page.getByText('今天还没有题目')).toBeVisible();
     await page.getByRole('link', { name: '题库', exact: true }).click();
     // 等待 HashRouter 完成导航，避免在旧页面上读取空行数后立即触发下一次导航。
-    await expect(page.getByRole('heading', { name: '函数题与完整程序题，分开练。' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '题库', level: 1 })).toBeVisible();
     await expect(page.getByRole('row')).toHaveCount(0);
     await expect.poll(async () => {
       const snapshot = await readSnapshot(page);
       return snapshot?.problems.filter((problem) => problem.kind !== 'interview').length ?? -1;
     }).toBe(0);
     await page.getByRole('link', { name: '面试题', exact: true }).click();
-    await expect(page.getByRole('heading', { name: '企业面试题库' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '面试题', level: 1 })).toBeVisible();
     await expect.poll(async () => {
       const snapshot = await readSnapshot(page);
       return snapshot?.problems.filter((problem) => problem.kind === 'interview').length ?? 0;
@@ -78,7 +78,7 @@ test.describe('析题个人学习闭环', () => {
     const codeDraft = 'const solve = (values, target) => values.length + target;';
 
     await page.getByRole('link', { name: '题库', exact: true }).click();
-    await page.getByRole('button', { name: '建立学习卡' }).first().click();
+    await page.getByRole('button', { name: '新建题目' }).first().click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
     await dialog.getByLabel('题目标题').fill(problemTitle);
@@ -169,7 +169,7 @@ test.describe('析题个人学习闭环', () => {
     }).toEqual({ result: 'sample-failed', ended: true, mistakes: 1 });
 
     await page.getByRole('link', { name: '复习', exact: true }).click();
-    await expect(page.getByRole('heading', { name: '温故而知新，随机巩固已练过的题目。' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '复习', level: 1 })).toBeVisible();
     await expect(page.getByRole('button', { name: '随机复习一道算法题' })).toBeEnabled();
 
     await page.getByRole('link', { name: '计划', exact: true }).click();

@@ -35,9 +35,9 @@ export function calculateStatistics(
   now = Date.now(),
 ): LearningStatistics {
   const algorithmProblems = problems.filter((problem) => problem.kind !== 'interview');
-  const algorithmIds = new Set(algorithmProblems.map((problem) => problem.id));
-  const algorithmAttempts = attempts.filter((attempt) => attempt.mode !== 'interview' && algorithmIds.has(attempt.problemId));
-  const algorithmMistakes = mistakes.filter((mistake) => algorithmIds.has(mistake.problemId));
+  const algorithmsById = new Map(algorithmProblems.map((problem) => [problem.id, problem]));
+  const algorithmAttempts = attempts.filter((attempt) => attempt.mode !== 'interview' && algorithmsById.has(attempt.problemId));
+  const algorithmMistakes = mistakes.filter((mistake) => algorithmsById.has(mistake.problemId));
   const solvedIds = new Set(algorithmAttempts.filter((item) => isSuccessfulAttempt('algorithm', item.result)).map((item) => item.problemId));
   const solvedByDifficulty: Record<Difficulty, number> = { easy: 0, medium: 0, hard: 0, unknown: 0 };
   algorithmProblems.forEach((problem) => {
@@ -50,7 +50,7 @@ export function calculateStatistics(
   });
   const byTag = new Map<string, { attempts: number; failures: number }>();
   algorithmAttempts.forEach((attempt) => {
-    const problem = algorithmProblems.find((item) => item.id === attempt.problemId);
+    const problem = algorithmsById.get(attempt.problemId);
     const failed = !isSuccessfulAttempt('algorithm', attempt.result);
     problem?.tags.forEach((tag) => {
       const value = byTag.get(tag) ?? { attempts: 0, failures: 0 };

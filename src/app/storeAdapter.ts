@@ -7,6 +7,7 @@ import type {
   EditorFontSize,
   Attempt,
   DailyPlan,
+  PlanOptions,
   KnowledgeNote,
   LocalTool,
   Mistake,
@@ -113,7 +114,7 @@ export interface AppStoreView {
   updateLocalTool?: (id: string, patch: Partial<LocalTool>) => Promise<void> | void;
   deleteLocalTool?: (id: string) => Promise<void> | void;
   savePlan?: (plan: Partial<DailyPlan>) => Promise<void> | void;
-  generateDailyPlan?: (options?: Record<string, unknown>) => Promise<DailyPlan> | DailyPlan;
+  generateDailyPlan?: (options?: PlanOptions) => Promise<DailyPlan> | DailyPlan;
   markVocabularyPreviewed?: (wordId: string, date?: string, scope?: VocabularyScope) => Promise<void> | void;
   markVocabularyUnfamiliar?: (wordId: string, date?: string, scope?: VocabularyScope) => Promise<void> | void;
   unmarkVocabularyUnfamiliar?: (wordId: string, date?: string, scope?: VocabularyScope) => Promise<void> | void;

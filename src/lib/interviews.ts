@@ -388,6 +388,8 @@ export function isInterviewProblem(problem: Problem): boolean {
   return problem.kind === 'interview' && Boolean(problem.interview);
 }
 
-export function learningRoute(problem: Problem): string {
-  return problem.kind === 'interview' ? `/interviews/${problem.id}` : `/solve/${problem.id}`;
+export function learningRoute(problem: Problem, reviewId?: string): string {
+  const interview = problem.kind === 'interview';
+  const path = interview ? `/interviews/${problem.id}` : `/solve/${problem.id}`;
+  return reviewId ? `${path}?review=${interview ? '1' : encodeURIComponent(reviewId)}` : path;
 }

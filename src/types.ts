@@ -384,6 +384,8 @@ export interface LearningStatistics {
 }
 
 export interface PlanOptions {
+  focusTags?: string[];
+  difficultyRatio?: DailyPlan['difficultyRatio'];
   date?: string;
   targetProblems?: number;
   targetAlgorithmProblems?: number;

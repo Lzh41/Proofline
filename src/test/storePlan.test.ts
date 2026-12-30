@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptySnapshot } from '../lib/data';
+import { attempt, problem } from './fixtures';
 import { filterVocabularyWords } from '../lib/vocabulary';
 
 const repository = vi.hoisted(() => ({
@@ -28,6 +29,17 @@ describe('每日计划目标保存', () => {
     repository.isReadOnly.mockReturnValue(false);
   });
 
+  it('完成当前题目不会反向修改另一天的任务单', async () => {
+    const store = useAppStore.getState();
+    useAppStore.setState({ problems: [problem()], attempts: [attempt()] });
+    const yesterday = await store.savePlan({ date: '2026-01-01', taskProblemIds: ['problem-1'] });
+    const today = await store.savePlan({ date: '2026-01-02', taskProblemIds: ['problem-1'] });
+    await store.finishAttempt('attempt-1', { result: 'accepted', endedAt: new Date(2026, 0, 2, 10).getTime() });
+    const plans = useAppStore.getState().dailyPlans;
+    expect(plans.find((p) => p.id === yesterday.id)?.completedProblemIds).toEqual([]);
+    expect(plans.find((p) => p.id === today.id)?.completedProblemIds).toEqual(['problem-1']);
+  });
+
   it('兼容旧调用：targetProblems 全部视为算法目标', async () => {
     const plan = await useAppStore.getState().savePlan({ targetProblems: 4 });
 
@@ -36,6 +48,18 @@ describe('每日计划目标保存', () => {
       targetAlgorithmProblems: 4,
       targetInterviewQuestions: 0,
     });
+  });
+
+  it('重新生成同方向计划保留预览和不熟标记', async () => {
+    const store = useAppStore.getState();
+    const wordId = store.vocabularyWords[0].id;
+    await store.savePlan({
+      vocabularyDifficulty: 'all', taskVocabularyWordIds: [wordId],
+      vocabularyPreviewedWordIds: [wordId], vocabularyUnfamiliarWordIds: [wordId],
+    });
+    const next = await store.generateDailyPlan({ vocabularyDifficulty: 'all' });
+    expect(next.vocabularyPreviewedWordIds).toEqual([wordId]);
+    expect(next.vocabularyUnfamiliarWordIds).toEqual([wordId]);
   });
 
   it('新调用始终从两个分项目标重算总数', async () => {

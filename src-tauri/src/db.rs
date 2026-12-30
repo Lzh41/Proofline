@@ -121,9 +121,23 @@ pub fn save_snapshot(path: &Path, snapshot: &Value) -> Result<(), String> {
     validate_snapshot_shape(snapshot)?;
     let raw = serde_json::to_string(snapshot).map_err(|error| error.to_string())?;
     let mut connection = open_database(path)?;
+    // Compare inside the write transaction so another save cannot change our baseline.
     let transaction = connection
-        .transaction()
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|error| error.to_string())?;
+    let same_catalog = transaction
+        .query_row(
+            "SELECT CASE WHEN json_valid(snapshot_json)
+               THEN json_extract(snapshot_json, '$.problems') IS json_extract(?1, '$.problems')
+                AND (SELECT count(*) FROM problems) = ?2
+               ELSE 0 END
+             FROM app_state WHERE id = 1",
+            params![raw, array_field(snapshot, "problems").len()],
+            |row| row.get::<_, bool>(0),
+        )
+        .optional()
+        .map_err(|error| error.to_string())?
+        .unwrap_or(false);
     transaction
         .execute(
             "INSERT INTO app_state(id, snapshot_json, updated_at) VALUES(1, ?1, ?2)
@@ -132,12 +146,16 @@ pub fn save_snapshot(path: &Path, snapshot: &Value) -> Result<(), String> {
             params![raw, now_millis()],
         )
         .map_err(|error| error.to_string())?;
-    sync_structured_tables(&transaction, snapshot)?;
+    sync_structured_tables(&transaction, snapshot, same_catalog)?;
     transaction.commit().map_err(|error| error.to_string())?;
     Ok(())
 }
 
-fn sync_structured_tables(transaction: &Transaction<'_>, snapshot: &Value) -> Result<(), String> {
+fn sync_structured_tables(
+    transaction: &Transaction<'_>,
+    snapshot: &Value,
+    same_catalog: bool,
+) -> Result<(), String> {
     transaction
         .execute_batch(
             "DELETE FROM daily_plan_tasks;
@@ -152,13 +170,9 @@ fn sync_structured_tables(transaction: &Transaction<'_>, snapshot: &Value) -> Re
              DELETE FROM vocabulary_words;
              DELETE FROM mistakes;
              DELETE FROM attempts;
-             DELETE FROM samples;
-             DELETE FROM problem_tags;
              DELETE FROM knowledge_notes;
              DELETE FROM code_templates;
              DELETE FROM daily_plans;
-             DELETE FROM tags;
-             DELETE FROM problems;
              DELETE FROM settings;",
         )
         .map_err(|error| error.to_string())?;
@@ -168,69 +182,8 @@ fn sync_structured_tables(transaction: &Transaction<'_>, snapshot: &Value) -> Re
         .iter()
         .filter_map(|item| string_value(item, "id"))
         .collect();
-    for problem in problems {
-        let id = required_string(problem, "id")?;
-        transaction
-            .execute(
-                "INSERT INTO problems(id, source, external_id, platform_slug, source_url, platform_status,
-                 cache_status, title, difficulty, content, constraints_json, import_method,
-                 content_fetched_at, content_hash, connector_version, kind, interview_json,
-                 created_at, updated_at)
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
-                params![
-                    id,
-                    value_or(problem, "source", "manual"),
-                    optional_string(problem, "externalId"),
-                    optional_string(problem, "platformSlug"),
-                    optional_string(problem, "sourceUrl"),
-                    value_or(problem, "platformStatus", "unknown"),
-                    value_or(problem, "cacheStatus", "link-only"),
-                    value_or(problem, "title", "未命名题目"),
-                    value_or(problem, "difficulty", "unknown"),
-                    value_or(problem, "content", ""),
-                    json_field(problem, "constraints", Value::Array(vec![])),
-                    value_or(problem, "importMethod", "manual"),
-                    optional_integer(problem, "contentFetchedAt"),
-                    optional_string(problem, "contentHash"),
-                    optional_string(problem, "connectorVersion"),
-                    value_or(problem, "kind", "algorithm"),
-                    json_field(problem, "interview", serde_json::json!({})),
-                    integer_value(problem, "createdAt", now_millis()),
-                    integer_value(problem, "updatedAt", now_millis()),
-                ],
-            )
-            .map_err(|error| format!("同步题目 {id} 失败：{error}"))?;
-
-        for tag in string_array(problem, "tags") {
-            transaction
-                .execute(
-                    "INSERT OR IGNORE INTO tags(id, name) VALUES(?1, ?2)",
-                    params![format!("tag:{tag}"), tag],
-                )
-                .map_err(|error| error.to_string())?;
-            transaction
-                .execute(
-                    "INSERT OR IGNORE INTO problem_tags(problem_id, tag_id) VALUES(?1, ?2)",
-                    params![id, format!("tag:{tag}")],
-                )
-                .map_err(|error| error.to_string())?;
-        }
-        for (index, sample) in array_field(problem, "examples").iter().enumerate() {
-            transaction
-                .execute(
-                    "INSERT INTO samples(id, problem_id, input, output, explanation, sort_order)
-                     VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
-                    params![
-                        format!("{id}:sample:{index}"),
-                        id,
-                        value_or(sample, "input", ""),
-                        value_or(sample, "output", ""),
-                        optional_string(sample, "explanation"),
-                        index as i64,
-                    ],
-                )
-                .map_err(|error| error.to_string())?;
-        }
+    if !same_catalog {
+        replace_catalog(transaction, problems)?;
     }
 
     let attempts = array_field(snapshot, "attempts");
@@ -616,6 +569,83 @@ fn sync_structured_tables(transaction: &Transaction<'_>, snapshot: &Value) -> Re
                 .map_err(|error| error.to_string())?;
         }
     }
+    Ok(())
+}
+
+fn replace_catalog(transaction: &Transaction<'_>, problems: &[Value]) -> Result<(), String> {
+    transaction
+        .execute_batch(
+            "DELETE FROM samples;
+             DELETE FROM problem_tags;
+             DELETE FROM tags;
+             DELETE FROM problems;",
+        )
+        .map_err(|error| error.to_string())?;
+    for problem in problems {
+        let id = required_string(problem, "id")?;
+        transaction
+            .execute(
+                "INSERT INTO problems(id, source, external_id, platform_slug, source_url, platform_status,
+                 cache_status, title, difficulty, content, constraints_json, import_method,
+                 content_fetched_at, content_hash, connector_version, kind, interview_json,
+                 created_at, updated_at)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+                params![
+                    id,
+                    value_or(problem, "source", "manual"),
+                    optional_string(problem, "externalId"),
+                    optional_string(problem, "platformSlug"),
+                    optional_string(problem, "sourceUrl"),
+                    value_or(problem, "platformStatus", "unknown"),
+                    value_or(problem, "cacheStatus", "link-only"),
+                    value_or(problem, "title", "未命名题目"),
+                    value_or(problem, "difficulty", "unknown"),
+                    value_or(problem, "content", ""),
+                    json_field(problem, "constraints", Value::Array(vec![])),
+                    value_or(problem, "importMethod", "manual"),
+                    optional_integer(problem, "contentFetchedAt"),
+                    optional_string(problem, "contentHash"),
+                    optional_string(problem, "connectorVersion"),
+                    value_or(problem, "kind", "algorithm"),
+                    json_field(problem, "interview", serde_json::json!({})),
+                    integer_value(problem, "createdAt", now_millis()),
+                    integer_value(problem, "updatedAt", now_millis()),
+                ],
+            )
+            .map_err(|error| format!("同步题目 {id} 失败：{error}"))?;
+
+        for tag in string_array(problem, "tags") {
+            transaction
+                .execute(
+                    "INSERT OR IGNORE INTO tags(id, name) VALUES(?1, ?2)",
+                    params![format!("tag:{tag}"), tag],
+                )
+                .map_err(|error| error.to_string())?;
+            transaction
+                .execute(
+                    "INSERT OR IGNORE INTO problem_tags(problem_id, tag_id) VALUES(?1, ?2)",
+                    params![id, format!("tag:{tag}")],
+                )
+                .map_err(|error| error.to_string())?;
+        }
+        for (index, sample) in array_field(problem, "examples").iter().enumerate() {
+            transaction
+                .execute(
+                    "INSERT INTO samples(id, problem_id, input, output, explanation, sort_order)
+                     VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        format!("{id}:sample:{index}"),
+                        id,
+                        value_or(sample, "input", ""),
+                        value_or(sample, "output", ""),
+                        optional_string(sample, "explanation"),
+                        index as i64,
+                    ],
+                )
+                .map_err(|error| error.to_string())?;
+        }
+    }
+
     Ok(())
 }
 
@@ -1300,6 +1330,48 @@ mod tests {
             "实际错误：{error}"
         );
         assert_eq!(load_snapshot(&path).unwrap(), Some(original));
+    }
+
+    #[test]
+    fn draft_saves_leave_catalog_intact_and_edits_refresh_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("xiti.sqlite");
+        apply_migrations(&path).unwrap();
+        let mut data = minimal_snapshot(serde_json::json!([{
+            "id": "p", "title": "原题", "tags": ["数组"],
+            "examples": [{"input": "1", "output": "2"}]
+        }]));
+        save_snapshot(&path, &data).unwrap();
+        let db = open_database(&path).unwrap();
+        db.execute_batch(
+            "CREATE TABLE removed(id TEXT);
+             CREATE TRIGGER track_delete AFTER DELETE ON problems
+             BEGIN INSERT INTO removed VALUES(old.id); END;",
+        )
+        .unwrap();
+        let removed = || {
+            db.query_row("SELECT count(*) FROM removed", [], |r| r.get::<_, i64>(0))
+                .unwrap()
+        };
+        data["attempts"] = serde_json::json!([{"id":"a", "problemId":"p", "code":"draft"}]);
+        save_snapshot(&path, &data).unwrap();
+        assert_eq!(removed(), 0);
+        assert_eq!(load_snapshot(&path).unwrap().as_ref(), Some(&data));
+        data["problems"][0]["title"] = serde_json::json!("新题");
+        data["problems"][0]["tags"] = serde_json::json!(["图"]);
+        save_snapshot(&path, &data).unwrap();
+        assert_eq!(removed(), 1);
+        let matches: i64 = db
+            .query_row(
+                "SELECT count(*) FROM problems p JOIN problem_tags pt ON pt.problem_id=p.id
+             JOIN tags t ON t.id=pt.tag_id JOIN samples s ON s.problem_id=p.id
+             JOIN attempts a ON a.problem_id=p.id
+             WHERE p.title='新题' AND t.name='图' AND s.output='2' AND a.code='draft'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(matches, 1);
     }
 
     #[test]

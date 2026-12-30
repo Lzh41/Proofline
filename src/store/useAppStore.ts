@@ -7,6 +7,7 @@ import type {
   AppSettings,
   Attempt,
   DailyPlan,
+  PlanOptions,
   FinishInterviewInput,
   KnowledgeNote,
   LearningStatistics,
@@ -224,7 +225,7 @@ interface AppStore extends AppDataSnapshot {
   updateLocalTool: (id: string, patch: Partial<LocalTool>) => Promise<void>;
   deleteLocalTool: (id: string) => Promise<void>;
   savePlan: (input: Partial<DailyPlan>) => Promise<DailyPlan>;
-  generateDailyPlan: (options?: Record<string, unknown>) => Promise<DailyPlan>;
+  generateDailyPlan: (options?: PlanOptions) => Promise<DailyPlan>;
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   restoreInterviewCatalog: () => Promise<number>;
   openPlatform: (source: PlatformSource) => Promise<void>;
@@ -868,7 +869,8 @@ export const useAppStore = create<AppStore>((set, get) => {
           nextChecklistItem: problem?.kind === 'interview' ? '先覆盖参考要点，再用项目实例完整口述' : undefined,
         }), ...mistakes];
       }
-      const plans = get().dailyPlans.map((plan) => plan.taskProblemIds.includes(existing.problemId) && passed
+      const finishedOn = dateKey(completed.endedAt);
+      const plans = get().dailyPlans.map((plan) => plan.date === finishedOn && plan.taskProblemIds.includes(existing.problemId) && passed
         ? { ...plan, completedProblemIds: uniqueStrings([...plan.completedProblemIds, existing.problemId]), updatedAt: now }
         : plan);
       set({
@@ -1139,6 +1141,8 @@ export const useAppStore = create<AppStore>((set, get) => {
               targetInterviewQuestions: typeof options.targetInterviewQuestions === 'number' ? options.targetInterviewQuestions : get().settings.dailyTargetInterviewQuestions,
             }),
         targetMinutes: typeof options.targetMinutes === 'number' ? options.targetMinutes : get().settings.dailyTargetMinutes,
+        focusTags: options.focusTags ?? previousPlan?.focusTags,
+        difficultyRatio: options.difficultyRatio ?? previousPlan?.difficultyRatio ?? { easy: 30, medium: 50, hard: 20 },
         completedProblemIds: previousPlan?.completedProblemIds ?? [],
       });
       const targetVocabularyWords = planTarget(
@@ -1174,6 +1178,8 @@ export const useAppStore = create<AppStore>((set, get) => {
         vocabularyDifficulty,
         taskVocabularyWordIds: uniqueStrings([...vocabularyExtraWordIds, ...vocabularySelection.taskWordIds]),
         completedVocabularyWordIds: uniqueStrings(vocabularySelection.completedWordIds),
+        vocabularyPreviewedWordIds: previousPlan?.vocabularyPreviewedWordIds,
+        vocabularyUnfamiliarWordIds: previousPlan?.vocabularyUnfamiliarWordIds,
         vocabularyExtraWordIds,
         vocabularyExtraOnlyWordIds,
       });
@@ -1509,8 +1515,8 @@ export const useAppStore = create<AppStore>((set, get) => {
       browserAiController = null;
     },
     createBackup: async () => {
+      if (isTauriRuntime()) return enqueuePersistence(() => invoke<string>('create_backup', { snapshot: snapshotFrom(get()) }));
       const snapshot = snapshotFrom(get());
-      if (isTauriRuntime()) return invoke<string>('create_backup', { snapshot });
       const name = `Proofline备份_${new Date().toISOString().replace(/[:.]/g, '-')}.xiti-backup.json`;
       downloadTextFile(name, serializeExport(snapshot));
       return name;
@@ -1521,7 +1527,7 @@ export const useAppStore = create<AppStore>((set, get) => {
       if (isTauriRuntime()) {
         const path = await open({ multiple: false, filters: [{ name: 'Proofline 备份', extensions: ['zip'] }] });
         if (!path) return;
-        value = await invoke<unknown>('restore_backup', { path });
+        value = await enqueuePersistence(() => invoke<unknown>('restore_backup', { path }));
       } else value = parseExport(await chooseTextFile());
       if (!value) return;
       await waitForInitialization();
@@ -1531,9 +1537,8 @@ export const useAppStore = create<AppStore>((set, get) => {
       await saveState(get, set);
     },
     exportData: async () => {
-      const snapshot = snapshotFrom(get());
-      if (isTauriRuntime()) await invoke('export_data', { snapshot });
-      else downloadTextFile(`Proofline数据_${new Date().toISOString().slice(0, 10)}.json`, serializeExport(snapshot));
+      if (isTauriRuntime()) await enqueuePersistence(() => invoke('export_data', { snapshot: snapshotFrom(get()) }));
+      else downloadTextFile(`Proofline数据_${new Date().toISOString().slice(0, 10)}.json`, serializeExport(snapshotFrom(get())));
     },
     importData: async () => {
       await waitForInitialization();

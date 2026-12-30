@@ -1198,11 +1198,11 @@ export function SolvePage() {
     // 而非 panel?.previousElementSibling（对于 problemText 会错误地取到 solveProblemHeader）
     const previousRect = event.currentTarget.previousElementSibling?.getBoundingClientRect();
     const initialSize = kind === 'problemArea'
-      ? (problemAreaHeight ?? Math.max(150, previousRect?.height ?? rect.height * 0.28))
+      ? (previousRect?.height ?? problemAreaHeight ?? Math.max(150, rect.height * 0.28))
       : kind === 'problemText'
       ? (problemTextWidth ?? Math.max(220, previousRect?.width ?? rect.width * 0.62))
         : kind === 'workbench'
-        ? (workbenchCodeWidth ?? Math.max(300, previousRect?.width ?? rect.width * 0.58))
+        ? (previousRect?.width ?? workbenchCodeWidth ?? Math.max(300, rect.width * 0.58))
         : (terminalHeight ?? Math.min(230, Math.max(140, panelRect?.height ?? 180)));
     resizeSessionRef.current = {
       kind,

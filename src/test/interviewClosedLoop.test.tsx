@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { todayKey } from '../app/storeAdapter';
 import { createEmptySnapshot } from '../lib/data';
@@ -9,7 +9,7 @@ import { SettingsPage } from '../pages/SettingsPage';
 import { TodayPage } from '../pages/TodayPage';
 import { useAppStore } from '../store/useAppStore';
 import type { Attempt, Problem } from '../types';
-import { attempt, problem } from './fixtures';
+import { attempt, mistake, problem } from './fixtures';
 
 const interviewProblem: Problem = problem({
   id: 'interview-llm',
@@ -85,6 +85,39 @@ describe('面试学习闭环页面', () => {
     expect(screen.getByText('面试练习')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /进入题目/ }));
     expect(screen.getByText('面试练习路由')).toBeVisible();
+  });
+
+  it('继续学习跳过完成题，下一题和到期面试入口使用复习模式', () => {
+    const plan = useAppStore.getState().dailyPlans[0];
+    const due = mistake({ problemId: interviewProblem.id });
+    useAppStore.setState({
+      dailyPlans: [{ ...plan, taskProblemIds: ['problem-1', interviewProblem.id], completedProblemIds: ['problem-1'], reviewMistakeIds: [due.id] }],
+      mistakes: [due],
+    });
+    function Location() {
+      const location = useLocation();
+      return <output>{location.pathname + location.search}</output>;
+    }
+    for (const name of ['继续学习', '复习 ' + interviewProblem.title]) {
+      const view = render(<MemoryRouter><TodayPage /><Location /></MemoryRouter>);
+      expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50');
+      fireEvent.click(screen.getByRole('button', { name }));
+      expect(screen.getByText('/interviews/interview-llm?review=1')).toBeVisible();
+      view.unmount();
+    }
+  });
+
+  it('同一道题多次通过只计一题，全部完成后不再提示重复学习', () => {
+    const now = Date.now();
+    const plan = useAppStore.getState().dailyPlans[0];
+    useAppStore.setState({
+      attempts: ['a', 'b'].map((id) => attempt({ id, startedAt: now, result: 'accepted' })),
+      dailyPlans: [{ ...plan, completedProblemIds: [interviewProblem.id] }],
+    });
+    render(<MemoryRouter><TodayPage /></MemoryRouter>);
+    expect(screen.getByText('1 题')).toBeVisible();
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
+    expect(screen.queryByRole('button', { name: /^(继续|开始)学习$/ })).toBeNull();
   });
 
   it('计划页分别设置算法题与面试题目标', () => {
